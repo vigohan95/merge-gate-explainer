@@ -41,7 +41,7 @@ Scopes: `storage:app`, `read:jira-work`, and the read-only graph scopes `read:gr
 ## How the two apps talk
 
 A Forge app holds either Bitbucket workspace scopes or Jira site scopes, never both, so the gate publishes its
-verdicts on a read-only web trigger (the *verdict feed*) and the Explainer reads it:
+verdicts on a web trigger (the *verdict feed*) and the Explainer reads it:
 
 ```
 GET <feed>?workspace=w&repository=r&pr=2            stored verdict (404 if never evaluated)
@@ -49,8 +49,9 @@ GET <feed>?workspace=w&repository=r&pr=2&live=1     fresh evaluation, optional &
 GET <feed>?jira=KAN-3                               every evaluated pull request of a work item
 ```
 
-A verdict is already visible to anyone who can open the pull request, so the feed carries nothing secret and only
-reads. The same feed drives the Jira Automation template in [`docs/AUTOMATION.md`](docs/AUTOMATION.md): comment on a
+A verdict is already visible to anyone who can open the pull request, so the feed carries nothing secret. `live=1`
+evaluates without touching the verdict the merge check stored, so `stored-verdict` always shows the merge check's own
+result. The same feed drives the Jira Automation template in [`docs/AUTOMATION.md`](docs/AUTOMATION.md): comment on a
 work item when it is moved to a ready status while a pull request is still held, with no code.
 
 ## Try it

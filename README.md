@@ -32,6 +32,7 @@ Built for Codegeist 2026. Apache-2.0 licensed (the Marketplace listing uses the 
 | `action` | `explain-pull-request`, `stored-verdict` | live / stored verdict for one pull request |
 | `action` | `work-item-pull-requests` | Jira key → Teamwork Graph status and linked pull requests → gate verdicts |
 | `action` | `explain-rule`, `policy-template` | the rule catalogue and the starter file |
+| `rovo:mcp` | `merge-gate-explainer-mcp` | the five read-only actions above as MCP tools for Claude Code, Cursor and other clients |
 
 Scopes: `storage:app`, `read:jira-work`, and the read-only graph scopes `read:graph:issue:jira`,
 `read:graph:issue-status:jira`, `read:graph:pull-request:external`, `read:graph:user:atlassian`. Egress is limited to
@@ -59,6 +60,11 @@ work item when it is moved to a ready status while a pull request is still held,
 2. In Rovo chat choose **Merge Gate Explainer** and paste the gate's feed URL:
    `Connect this site to the Merge Policy Gate. The verdict feed URL is https://…hello.atlassian-dev.net/x1/…`
 3. Ask the conversation starters.
+4. From a coding agent: a site admin turns on *Expose tools to MCP-compatible apps* (Atlassian Administration → Apps →
+   Sites → your site → Connected apps → Merge Gate Explainer), then
+   `claude mcp add --transport http merge-policy-gate https://mcp.atlassian.com/forge/3bf737b7-2d6f-4c7e-a8d5-93a66aef739c`
+   and `/mcp` to sign in. The gate's own install lives on a Bitbucket workspace, which the MCP consent screen cannot
+   pick, so this app is where external clients connect.
 
 ## Develop
 

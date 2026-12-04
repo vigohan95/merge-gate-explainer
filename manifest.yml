@@ -53,6 +53,17 @@ modules:
           - policy-template
           - explain-rule
           - explain-pull-request
+  # The gate itself lives on a Bitbucket workspace, and external MCP clients can only pick a site,
+  # so the read-only tools are exposed from this Jira-side app.
+  rovo:mcp:
+    - key: merge-gate-explainer-mcp
+      name: Merge Policy Gate
+      tools:
+        - explain-pull-request
+        - stored-verdict
+        - work-item-pull-requests
+        - explain-rule
+        - policy-template
   action:
     - key: connect-gate
       name: Connect this site to a Merge Policy Gate installation

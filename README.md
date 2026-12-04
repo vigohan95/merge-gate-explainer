@@ -32,7 +32,7 @@ Built for Codegeist 2026. Apache-2.0 licensed (the Marketplace listing uses the 
 | `action` | `explain-pull-request`, `stored-verdict` | live / stored verdict for one pull request |
 | `action` | `work-item-pull-requests` | Jira key → Teamwork Graph status and linked pull requests → gate verdicts |
 | `action` | `explain-rule`, `policy-template` | the rule catalogue and the starter file |
-| `rovo:mcp` | `merge-gate-explainer-mcp` | the five read-only actions above as MCP tools for Claude Code, Cursor and other clients |
+| `rovo:mcp` | `merge-gate-explainer-mcp` | five of the actions above as MCP tools (they don't change Jira or Bitbucket records) for Claude Code, Cursor and other clients |
 
 Scopes: `storage:app`, `read:jira-work`, and the read-only graph scopes `read:graph:issue:jira`,
 `read:graph:issue-status:jira`, `read:graph:pull-request:external`, `read:graph:user:atlassian`. Egress is limited to

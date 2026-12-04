@@ -179,6 +179,14 @@ resources:
   - key: agent-resources
     path: resources
 app:
+  rovo:
+    tag: mgexplnr
+    description: Explains why Merge Policy Gate held a pull request and how to unblock it
+    keywords:
+      - merge-policy
+      - pull-request
+      - jira
+      - unblock
   runtime:
     name: nodejs24.x
     memoryMB: 256

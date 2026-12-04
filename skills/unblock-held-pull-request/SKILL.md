@@ -40,7 +40,8 @@ the built-in defaults and point to the adopt-merge-policy flow if they want to c
 
 ## 3. Map each violated rule to one action
 
-Use `references/rule-catalogue.md` for the full text. The shortest unblock per rule:
+Use `references/rule-catalogue.md` for the full text. When the user asks what a cited rule means, call `explain-rule`
+with its number (`2.1` or `§2.1`) and quote that answer rather than paraphrasing. The shortest unblock per rule:
 
 - **§2.1 protected path** (CI config, Dockerfile, the policy file touched): a reviewer who is not the author approves,
   or the protected file change moves to its own pull request. Approval re-runs the check without a push.

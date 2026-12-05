@@ -12,16 +12,17 @@ Bitbucket Cloud merge check) and enriches them with the status of the linked Jir
   work item.
 - With the read-only Teamwork Graph scopes (`read:graph:issue:jira`, `read:graph:issue-status:jira`,
   `read:graph:pull-request:external`, `read:graph:user:atlassian`) it reads the same work item's status, assignee and
-  linked pull requests. It asks as the user first and falls back to the app's own identity if that call is refused;
-  the graph is only queried after the user's own Jira read of the same work item succeeded, so the fallback cannot
-  reveal a work item the user may not see. Linked pull request titles come from the graph and are not re-checked
-  against the user's Bitbucket access.
+  linked pull requests, as the user only, and only after the user's own Jira read of the same work item succeeded.
+  When the graph returns nothing, the answer uses the Jira REST fields already read. Linked pull request titles come
+  from the graph and are not re-checked against the user's Bitbucket access.
 - It calls the Merge Policy Gate verdict feed (a Forge web trigger on `*.hello.atlassian-dev.net`, the only permitted
   egress) to fetch verdict records: repository slug, pull request number and title, rules cited, reasons, counts.
+  The gate side answers only about the public repositories it is configured for.
 
 ## What the app stores
 
-In Forge hosted storage (`storage:app`): the verdict feed URL that an administrator connected for the site. Nothing
+In Forge hosted storage (`storage:app`): the verdict feed URL that a Jira administrator connected for the site (the
+app refuses `connect-gate` from anyone else). Nothing
 else is persisted; work item data and verdicts are fetched on each request and returned to the conversation.
 
 No account IDs, e-mail addresses or conversation contents are stored by the app. Rovo conversations are handled by

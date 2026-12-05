@@ -2,20 +2,30 @@
 //
 // One Forge app cannot hold Bitbucket workspace scopes and Jira site scopes at the same time, so the merge check
 // lives in the Bitbucket app (merge-policy-gate) and this app, installed on the Jira site, reads verdicts from
-// that app's verdict-feed web trigger. The feed carries nothing secret: a verdict is already visible to anyone who
-// can open the pull request.
+// that app's verdict-feed web trigger. The feed is not authenticated, so the gate side only answers about the public
+// repositories it is configured for (see verdictFeed in merge-policy-gate).
 import api, { fetch, route } from "@forge/api";
 import { kvs } from "@forge/kvs";
 import { RULES, unblockHint, policyTemplateText, DEFAULT_POLICY } from "./rules.js";
 
 const FEED_KEY = "gate:feedUrl";
 
-/** Action: remember the verdict feed URL of the gate installation. */
+/** Action: remember the verdict feed URL of the gate installation. Site administrators only. */
 export async function connectGate(payload) {
   const url = String(payload.feedUrl || "").trim();
   if (!/^https:\/\/[a-z0-9.-]+\.hello\.atlassian-dev\.net\//i.test(url)) {
     return "That does not look like a Forge web trigger URL. It should start with https:// and contain hello.atlassian-dev.net. Run `forge webtrigger list` in the merge-policy-gate app to get it.";
   }
+  // The feed decides what every user of this site is told about pull requests, so only a Jira administrator may
+  // point it somewhere else.
+  let admin = false;
+  try {
+    const res = await api.asUser().requestJira(route`/rest/api/3/mypermissions?permissions=ADMINISTER`);
+    admin = res.ok && (await res.json())?.permissions?.ADMINISTER?.havePermission === true;
+  } catch {
+    admin = false;
+  }
+  if (!admin) return "Only a Jira administrator of this site can connect it to a Merge Policy Gate. Ask an administrator to paste the feed URL.";
   await kvs.set(FEED_KEY, url);
   return `Connected. I will read verdicts from the gate at ${new URL(url).host}. Ask me about a pull request, for example "why is pull request 2 in hanvigo-dev/gate-demo held?".`;
 }
@@ -29,8 +39,15 @@ async function callFeed(params) {
   if (!base) return { error: "not connected" };
   const u = new URL(base);
   for (const [k, v] of Object.entries(params)) u.searchParams.set(k, String(v));
-  const res = await fetch(u.toString(), { headers: { Accept: "application/json" } });
-  const text = await res.text();
+  let res;
+  let text;
+  try {
+    res = await fetch(u.toString(), { headers: { Accept: "application/json" } });
+    text = await res.text();
+  } catch (e) {
+    // A network failure is reported like an HTTP error, so callers fall back the same way (status 0).
+    return { status: 0, body: { error: `the gate could not be reached (${String(e.message || e).slice(0, 120)})` } };
+  }
   let body;
   try {
     body = JSON.parse(text);
@@ -116,23 +133,19 @@ async function cloudIdFrom(context) {
 }
 
 /**
- * Read the work item from the Teamwork Graph; as the user first, then as the app. Only called after the user's own
- * Jira REST read of the same item succeeded, so the app fallback never reveals an item the user cannot see.
+ * Read the work item from the Teamwork Graph as the person asking. Only called after their own Jira REST read of the
+ * same item succeeded; when the graph has nothing, the caller uses the REST fields it already read.
  */
 async function graphWorkItem(ari) {
-  const errors = [];
-  for (const who of ["asUser", "asApp"]) {
-    try {
-      const res = await api[who]().requestTeamworkGraph(WORK_ITEM_QUERY, { id: ari, ids: [ari] }, WORK_ITEM_OPERATION);
-      const body = await res.json();
-      const item = (body?.data?.objects || []).map((o) => o?.data).find((d) => d?.__typename === "JiraWorkItem");
-      if (item) return { data: { ...body.data, jiraWorkItem: item }, via: who, errors: body.errors || [] };
-      errors.push(`${who}: ${res.status} ${JSON.stringify(body?.errors || body).slice(0, 300)}`);
-    } catch (e) {
-      errors.push(`${who}: ${String(e.message || e).slice(0, 300)}`);
-    }
+  try {
+    const res = await api.asUser().requestTeamworkGraph(WORK_ITEM_QUERY, { id: ari, ids: [ari] }, WORK_ITEM_OPERATION);
+    const body = await res.json();
+    const item = (body?.data?.objects || []).map((o) => o?.data).find((d) => d?.__typename === "JiraWorkItem");
+    if (item) return { data: { ...body.data, jiraWorkItem: item }, via: "asUser", errors: body.errors || [] };
+    return { data: null, via: null, errors: [`asUser: ${res.status} ${JSON.stringify(body?.errors || body).slice(0, 300)}`] };
+  } catch (e) {
+    return { data: null, via: null, errors: [`asUser: ${String(e.message || e).slice(0, 300)}`] };
   }
-  return { data: null, via: null, errors };
 }
 
 /** Action: everything the gate and the graph know about one Jira work item. */

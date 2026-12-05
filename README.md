@@ -16,8 +16,8 @@ Built for Codegeist 2026. Apache-2.0 licensed (the Marketplace listing uses the 
   the person asking (if they cannot see it, the answer stops there), then the work item's status and assignee from the
   **Teamwork Graph** (`requestTeamworkGraph`: `objects(ids)` and `jiraWorkItemLinkedExternalPullRequests`), then the
   newest five pull requests the merge check has indexed under that key. The status comes from the graph, or from the
-  Jira REST read if the graph has none; when a status was found, each pull request is re-evaluated live with it, so the policy's `jira_allowed_statuses` rule (§4.1) applies with real data; if the feed answers that call
-  with an error status, the stored verdict is shown.
+  Jira REST read if the graph has none; when a status was found, each pull request is re-evaluated live with it, so the policy's `jira_allowed_statuses` rule (§4.1) applies with real data; if that call fails or the feed
+  answers with a non-200 status, the stored verdict is shown.
 - **Teaches the policy.** "What does rule 2.2 mean?" and "Give me a starter MERGE-POLICY.md" are handled by the
   `adopt-merge-policy` skill, which also explains which keys to tune first.
 - **Never bypasses.** The agent is instructed, in the prompt and in both skills, to suggest satisfying a rule or
@@ -30,7 +30,7 @@ Built for Codegeist 2026. Apache-2.0 licensed (the Marketplace listing uses the 
 | `rovo:agent` | `merge-gate-explainer` | the agent: prompt in `resources/prompts/`, five conversation starters, `followUpPrompt` |
 | `rovo:skill` | `unblock-held-pull-request` | the diagnosis procedure, answer format, rule → action map, `references/rule-catalogue.md` |
 | `rovo:skill` | `adopt-merge-policy` | onboarding a repository: template, which keys to tune, where to enable the check |
-| `action` | `connect-gate` | stores the gate's verdict-feed URL for this site |
+| `action` | `connect-gate` | stores the gate's verdict-feed URL for this site (Jira administrators only) |
 | `action` | `explain-pull-request`, `stored-verdict` | live / stored verdict for one pull request |
 | `action` | `work-item-pull-requests` | Jira key → Teamwork Graph status and linked pull requests → gate verdicts |
 | `action` | `explain-rule`, `policy-template` | the rule catalogue and the starter file |
@@ -51,7 +51,8 @@ GET <feed>?workspace=w&repository=r&pr=2&live=1     fresh evaluation, optional &
 GET <feed>?jira=KAN-3                               stored verdicts of a work item's pull requests
 ```
 
-The feed is read-only and returns verdict records only; it is not authenticated, so share its URL like a link. `live=1`
+The feed is read-only and not authenticated, so the gate answers only about the public repositories it is configured
+for (our production gate: `hanvigo-dev/gate-demo`; anything else gets 403). `live=1`
 evaluates without touching the verdict the merge check stored, so `stored-verdict` always shows the merge check's own
 result. The same feed drives the Jira Automation template in [`docs/AUTOMATION.md`](docs/AUTOMATION.md): comment on a
 work item when it is moved to a ready status, listing the stored verdict of each of its pull requests, with no code.

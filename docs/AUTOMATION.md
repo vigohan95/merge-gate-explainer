@@ -71,7 +71,7 @@ is a single verdict record (`allowed`, `reasons`, `rules`, `facts`).
 |---|---|
 | `GET ?jira=KAN-3` | `{ key, updatedAt, pullRequests: [verdict record…] }` newest first |
 | `GET ?workspace=w&repository=r&pr=2` | stored verdict record, `404` if the gate never evaluated it |
-| `GET ?workspace=w&repository=r&pr=2&live=1[&jiraStatus=S]` | fresh evaluation, stored as the new verdict |
+| `GET ?workspace=w&repository=r&pr=2&live=1[&jiraStatus=S]` | fresh evaluation, returned only; the stored verdict stays the merge check's |
 
 Verdict record: `workspace, repo, prId, title, allowed, violated[], satisfied[], reasons[], rules[], policySource,
 facts{changedFiles, changedLines, approvalsByOthers, draft, jira{key,status}}, evaluatedAt`.

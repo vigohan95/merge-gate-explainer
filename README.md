@@ -12,10 +12,11 @@ Built for Codegeist 2026. Apache-2.0 licensed (the Marketplace listing uses the 
 - **Explains a verdict.** "Why is pull request 2 in hanvigo-dev/gate-demo held?" → live evaluation through the gate,
   one line per cited rule with its reason, then the shortest unblock step. Rules are quoted as `§2.1`, `§3.4`, so the
   answer can be grepped in the policy file.
-- **Starts from the work item.** "Which pull requests of KAN-3 are held?" → the work item's status and assignee from the
+- **Starts from the work item.** "Which pull requests of KAN-3 are held?" → first a Jira REST read of the work item as
+  the person asking (if they cannot see it, the answer stops there), then the work item's status and assignee from the
   **Teamwork Graph** (`requestTeamworkGraph`: `objects(ids)` and `jiraWorkItemLinkedExternalPullRequests`), then the
-  newest five pull requests the merge check has indexed under that key. Each is re-evaluated live with the current
-  status, so the policy's `jira_allowed_statuses` rule (§4.1) applies with real data; if the feed answers that call
+  newest five pull requests the merge check has indexed under that key. The status comes from the graph, or from the
+  Jira REST read if the graph has none; when a status was found, each pull request is re-evaluated live with it, so the policy's `jira_allowed_statuses` rule (§4.1) applies with real data; if the feed answers that call
   with an error status, the stored verdict is shown.
 - **Teaches the policy.** "What does rule 2.2 mean?" and "Give me a starter MERGE-POLICY.md" are handled by the
   `adopt-merge-policy` skill, which also explains which keys to tune first.

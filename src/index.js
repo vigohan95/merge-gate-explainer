@@ -115,7 +115,10 @@ async function cloudIdFrom(context) {
   return res.ok ? (await res.json()).cloudId : null;
 }
 
-/** Read the work item from the Teamwork Graph; as the user first (what they may see), then as the app. */
+/**
+ * Read the work item from the Teamwork Graph; as the user first, then as the app. Only called after the user's own
+ * Jira REST read of the same item succeeded, so the app fallback never reveals an item the user cannot see.
+ */
 async function graphWorkItem(ari) {
   const errors = [];
   for (const who of ["asUser", "asApp"]) {
@@ -137,9 +140,16 @@ export async function workItemPullRequests(payload, context) {
   const key = String(payload.issueKey || "").trim().toUpperCase();
   if (!/^[A-Z][A-Z0-9]{1,9}-\d+$/.test(key)) return "I need a Jira work item key, for example KAN-3.";
 
-  // 1. Jira REST gives the numeric id (needed for the ARI) and a fallback status.
-  const issueRes = await api.asApp().requestJira(route`/rest/api/3/issue/${key}?fields=status,summary,assignee`);
-  if (issueRes.status === 404) return `There is no work item ${key} on this site, or the app cannot see it.`;
+  // 1. Jira REST as the person asking: it proves they may see this work item before anything about it is returned,
+  //    and gives the numeric id (needed for the ARI) and a fallback status. No fallback to the app's own access here;
+  //    if the user's call cannot be made, the answer is a refusal.
+  let issueRes;
+  try {
+    issueRes = await api.asUser().requestJira(route`/rest/api/3/issue/${key}?fields=status,summary,assignee`);
+  } catch (e) {
+    return `I could not check that you can see ${key} (${String(e.message || e).slice(0, 120)}), so I will not show it.`;
+  }
+  if ([401, 403, 404].includes(issueRes.status)) return `There is no work item ${key} on this site, or you do not have access to it.`;
   if (!issueRes.ok) return `Jira answered ${issueRes.status} for ${key}.`;
   const issue = await issueRes.json();
   const cloudId = await cloudIdFrom(context);

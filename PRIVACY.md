@@ -1,6 +1,6 @@
 # Privacy policy — Merge Gate Explainer
 
-Last updated: 2026-10-31. Developer: Han Vigo (hanwg666@gmail.com).
+Last updated: 2026-12-05. Developer: Han Vigo (hanwg666@gmail.com).
 
 Merge Gate Explainer is a Forge app for Jira with a Rovo agent. It explains verdicts produced by Merge Policy Gate (a
 Bitbucket Cloud merge check) and enriches them with the status of the linked Jira work item.
@@ -8,11 +8,14 @@ Bitbucket Cloud merge check) and enriches them with the status of the linked Jir
 ## What the app reads
 
 - With `read:jira-work` it reads a work item's numeric id, summary, status and assignee display name when a user asks
-  about that work item.
+  about that work item. This read is made as the asking user; if Jira refuses it, the app returns nothing about the
+  work item.
 - With the read-only Teamwork Graph scopes (`read:graph:issue:jira`, `read:graph:issue-status:jira`,
   `read:graph:pull-request:external`, `read:graph:user:atlassian`) it reads the same work item's status, assignee and
-  linked pull requests. It asks as the user first and falls back to the app's own identity if that call is refused,
-  so the results are not always limited to what the asking user may see.
+  linked pull requests. It asks as the user first and falls back to the app's own identity if that call is refused;
+  the graph is only queried after the user's own Jira read of the same work item succeeded, so the fallback cannot
+  reveal a work item the user may not see. Linked pull request titles come from the graph and are not re-checked
+  against the user's Bitbucket access.
 - It calls the Merge Policy Gate verdict feed (a Forge web trigger on `*.hello.atlassian-dev.net`, the only permitted
   egress) to fetch verdict records: repository slug, pull request number and title, rules cited, reasons, counts.
 

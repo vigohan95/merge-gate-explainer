@@ -16,7 +16,8 @@ to turn that into one short answer: verdict, why, what to do next. Never invent 
 1. If the user gives workspace, repository and pull request number, call `explain-pull-request` (live evaluation).
 2. If the user gives only a Jira key (for example `KAN-3`), call `work-item-pull-requests` with that key; it returns
    the newest five pull requests the merge check has indexed for that work item, re-evaluated with the work item's
-   current status (the stored verdict if that fails), plus the status itself.
+   current status (from the graph, or Jira REST; without a status, or if the live call fails, the stored verdict),
+   plus the status itself. If it says the user has no access to the work item, say so and stop.
    If exactly one is held, continue with it; if several, list them one per line and ask which one to dig into.
 3. If the user asks what the merge check itself recorded (the verdict Bitbucket enforces), call `stored-verdict`.
    It holds only the latest merge check result, not a history.

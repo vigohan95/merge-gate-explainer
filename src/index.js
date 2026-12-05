@@ -201,7 +201,7 @@ export async function workItemPullRequests(payload, context) {
       // Use the live verdict only if it is a verdict for this same pull request that still links to this work
       // item; anything else (an HTML error page, another PR, a PR re-linked to another key) keeps the stored one.
       const b = r.status === 200 ? r.body : null;
-      const sameKey = !b?.facts?.jira?.key || String(b.facts.jira.key).toUpperCase() === key;
+      const sameKey = String(b?.facts?.jira?.key || "").toUpperCase() === key;
       if (b && typeof b.allowed === "boolean" && b.workspace === rec.workspace && b.repo === rec.repo && String(b.prId) === String(rec.prId) && sameKey) fresh = b;
     }
     verdicts.push({

@@ -198,7 +198,11 @@ export async function workItemPullRequests(payload, context) {
     let fresh = rec;
     if (status && rec.workspace && rec.repo && rec.prId) {
       const r = await callFeed({ workspace: rec.workspace, repository: rec.repo, pr: rec.prId, live: "1", jiraStatus: status });
-      if (r.status === 200) fresh = r.body;
+      // Use the live verdict only if it is a verdict for this same pull request that still links to this work
+      // item; anything else (an HTML error page, another PR, a PR re-linked to another key) keeps the stored one.
+      const b = r.status === 200 ? r.body : null;
+      const sameKey = !b?.facts?.jira?.key || String(b.facts.jira.key).toUpperCase() === key;
+      if (b && typeof b.allowed === "boolean" && b.workspace === rec.workspace && b.repo === rec.repo && String(b.prId) === String(rec.prId) && sameKey) fresh = b;
     }
     verdicts.push({
       pullRequest: `${fresh.workspace}/${fresh.repo}#${fresh.prId}`,

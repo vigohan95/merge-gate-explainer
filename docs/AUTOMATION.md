@@ -1,15 +1,15 @@
 # Jira Automation template: "Is this work item ready to merge?"
 
-Merge Policy Gate publishes its verdicts on a read-only web trigger (the *verdict feed*). Because a verdict is already
-visible to everyone who can open the pull request, the feed needs no secret, which makes it a one-line **Send web
+Merge Policy Gate publishes its verdicts on a read-only web trigger (the *verdict feed*). The feed takes no
+credentials (anyone with the URL can read the verdicts, so share it like a link), which makes it a one-line **Send web
 request** in Jira Automation. This template posts a comment on a work item whenever it is moved to a "ready" status
 and any of its pull requests is still held by the gate.
 
 What the rule does, end to end:
 
 1. A work item (for example `KAN-3`) is transitioned to *In Review* (or whatever your "ready to merge" column is).
-2. Automation calls `GET <feed>?jira=KAN-3`. The gate answers with every pull request it has evaluated for that key,
-   each with `allowed`, `reasons`, `violated`, `evaluatedAt`.
+2. Automation calls `GET <feed>?jira=KAN-3`. The gate answers with every pull request its merge check has stored a
+   verdict for under that key, each with `allowed`, `reasons`, `violated`, `evaluatedAt`.
 3. If any pull request is held, the rule comments on the work item with the pull request numbers, the violated rules
    and the gate's one-line unblock hint; otherwise it says the gate passes.
 
@@ -21,8 +21,9 @@ Built and enabled on the Forge demo Jira site on 2026-11-01 (project KAN, rule "
 
 ## Prerequisites
 
-- Merge Policy Gate installed on the Bitbucket workspace, check enabled on the repository, and at least one evaluation
-  of a pull request whose branch or title carries the work item key (the gate indexes verdicts by key at evaluation).
+- Merge Policy Gate installed on the Bitbucket workspace, check enabled on the repository, and at least one merge
+  check run on a pull request whose branch or title carries the work item key (only the merge check stores verdicts
+  and indexes them by key; live evaluations are not indexed).
 - The verdict feed URL: `forge webtrigger list -e production` in the merge-policy-gate app, key `verdict-feed`. It looks
   like `https://<hash>.hello.atlassian-dev.net/x1/<id>`.
 - Jira Automation (Free plans have a monthly run limit; this rule runs once per transition).
@@ -54,7 +55,7 @@ stays silent when everything already passes, or split into two comment actions w
 
 ## Live re-evaluation instead of the stored verdict
 
-The stored verdict is what the merge check decided at the last push or review event. To evaluate again at transition
+The stored verdict is what the merge check decided the last time it ran (on push, reviewer status change or merge). To evaluate again at transition
 time (for example to apply `jira_allowed_statuses`, rule §4.1, with the work item's new status), call the feed per pull
 request with `live=1&jiraStatus={{issue.status.name}}`:
 
@@ -69,8 +70,8 @@ is a single verdict record (`allowed`, `reasons`, `rules`, `facts`).
 
 | Request | Response |
 |---|---|
-| `GET ?jira=KAN-3` | `{ key, updatedAt, pullRequests: [verdict record…] }` newest first |
-| `GET ?workspace=w&repository=r&pr=2` | stored verdict record, `404` if the gate never evaluated it |
+| `GET ?jira=KAN-3` | `{ key, updatedAt, pullRequests: [verdict record…] }` newest first, stored verdicts only |
+| `GET ?workspace=w&repository=r&pr=2` | the verdict the merge check stored, `404` if there is no stored verdict (a live evaluation alone does not create one) |
 | `GET ?workspace=w&repository=r&pr=2&live=1[&jiraStatus=S]` | fresh evaluation, returned only; the stored verdict stays the merge check's |
 
 Verdict record: `workspace, repo, prId, title, allowed, violated[], satisfied[], reasons[], rules[], policySource,

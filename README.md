@@ -13,9 +13,10 @@ Built for Codegeist 2026. Apache-2.0 licensed (the Marketplace listing uses the 
   one line per cited rule with its reason, then the shortest unblock step. Rules are quoted as `§2.1`, `§3.4`, so the
   answer can be grepped in the policy file.
 - **Starts from the work item.** "Which pull requests of KAN-3 are held?" → the work item's status and assignee from the
-  **Teamwork Graph** (`requestTeamworkGraph`: `objects(ids)` and `jiraWorkItemLinkedExternalPullRequests`), every pull
-  request the gate has evaluated for that key, re-checked against the current status so the policy's
-  `jira_allowed_statuses` rule (§4.1) applies with real data.
+  **Teamwork Graph** (`requestTeamworkGraph`: `objects(ids)` and `jiraWorkItemLinkedExternalPullRequests`), then the
+  newest five pull requests the merge check has indexed under that key. Each is re-evaluated live with the current
+  status, so the policy's `jira_allowed_statuses` rule (§4.1) applies with real data; if that call fails the stored
+  verdict is shown.
 - **Teaches the policy.** "What does rule 2.2 mean?" and "Give me a starter MERGE-POLICY.md" are handled by the
   `adopt-merge-policy` skill, which also explains which keys to tune first.
 - **Never bypasses.** The agent is instructed, in the prompt and in both skills, to suggest satisfying a rule or
@@ -44,12 +45,12 @@ A Forge app holds either Bitbucket workspace scopes or Jira site scopes, never b
 verdicts on a web trigger (the *verdict feed*) and the Explainer reads it:
 
 ```
-GET <feed>?workspace=w&repository=r&pr=2            stored verdict (404 if never evaluated)
+GET <feed>?workspace=w&repository=r&pr=2            verdict stored by the merge check (404 if none)
 GET <feed>?workspace=w&repository=r&pr=2&live=1     fresh evaluation, optional &jiraStatus=In%20Review
-GET <feed>?jira=KAN-3                               every evaluated pull request of a work item
+GET <feed>?jira=KAN-3                               stored verdicts of a work item's pull requests
 ```
 
-A verdict is already visible to anyone who can open the pull request, so the feed carries nothing secret. `live=1`
+The feed is read-only and returns verdict records only; it is not authenticated, so share its URL like a link. `live=1`
 evaluates without touching the verdict the merge check stored, so `stored-verdict` always shows the merge check's own
 result. The same feed drives the Jira Automation template in [`docs/AUTOMATION.md`](docs/AUTOMATION.md): comment on a
 work item when it is moved to a ready status while a pull request is still held, with no code.

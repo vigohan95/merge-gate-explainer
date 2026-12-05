@@ -11,7 +11,8 @@ Bitbucket Cloud merge check) and enriches them with the status of the linked Jir
   about that work item.
 - With the read-only Teamwork Graph scopes (`read:graph:issue:jira`, `read:graph:issue-status:jira`,
   `read:graph:pull-request:external`, `read:graph:user:atlassian`) it reads the same work item's status, assignee and
-  linked pull requests, as the asking user (results are filtered to what that user may see).
+  linked pull requests. It asks as the user first and falls back to the app's own identity if that call is refused,
+  so the results are not always limited to what the asking user may see.
 - It calls the Merge Policy Gate verdict feed (a Forge web trigger on `*.hello.atlassian-dev.net`, the only permitted
   egress) to fetch verdict records: repository slug, pull request number and title, rules cited, reasons, counts.
 

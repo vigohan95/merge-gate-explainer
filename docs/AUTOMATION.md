@@ -2,16 +2,17 @@
 
 Merge Policy Gate publishes its verdicts on a read-only web trigger (the *verdict feed*). The feed takes no
 credentials (anyone with the URL can read the verdicts, so share it like a link), which makes it a one-line **Send web
-request** in Jira Automation. This template posts a comment on a work item whenever it is moved to a "ready" status
-and any of its pull requests is still held by the gate.
+request** in Jira Automation. This template posts a comment on a work item whenever it is moved to a "ready" status,
+listing the stored verdict (PASS or HELD) of each pull request indexed under its key. Add the optional condition below
+to comment only when one is held.
 
 What the rule does, end to end:
 
 1. A work item (for example `KAN-3`) is transitioned to *In Review* (or whatever your "ready to merge" column is).
 2. Automation calls `GET <feed>?jira=KAN-3`. The gate answers with every pull request its merge check has stored a
    verdict for under that key, each with `allowed`, `reasons`, `violated`, `evaluatedAt`.
-3. If any pull request is held, the rule comments on the work item with the pull request numbers, the violated rules
-   and the gate's one-line unblock hint; otherwise it says the gate passes.
+3. If the answer lists at least one pull request, the rule comments on the work item with each pull request's number,
+   PASS or HELD with the violated rules, and the next step for the held ones.
 
 Nothing is written to Bitbucket. The comment is the only side effect.
 
@@ -63,8 +64,8 @@ request with `live=1&jiraStatus={{issue.status.name}}`:
 https://<feed-host>/x1/<id>?workspace={{webResponse.body.pullRequests.first.workspace}}&repository={{webResponse.body.pullRequests.first.repo}}&pr={{webResponse.body.pullRequests.first.prId}}&live=1&jiraStatus={{issue.status.name}}
 ```
 
-as a second **Send web request** inside a **Branch rule / related work items → Current work item** block. The response
-is a single verdict record (`allowed`, `reasons`, `rules`, `facts`).
+as a second **Send web request** inside a **Branch rule / related work items → Current work item** block. As written
+it re-evaluates only the first pull request in the list (`.first`). The response is a single verdict record (`allowed`, `reasons`, `rules`, `facts`).
 
 ## Feed reference
 

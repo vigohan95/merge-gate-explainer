@@ -15,8 +15,8 @@ Built for Codegeist 2026. Apache-2.0 licensed (the Marketplace listing uses the 
 - **Starts from the work item.** "Which pull requests of KAN-3 are held?" → the work item's status and assignee from the
   **Teamwork Graph** (`requestTeamworkGraph`: `objects(ids)` and `jiraWorkItemLinkedExternalPullRequests`), then the
   newest five pull requests the merge check has indexed under that key. Each is re-evaluated live with the current
-  status, so the policy's `jira_allowed_statuses` rule (§4.1) applies with real data; if that call fails the stored
-  verdict is shown.
+  status, so the policy's `jira_allowed_statuses` rule (§4.1) applies with real data; if the feed answers that call
+  with an error status, the stored verdict is shown.
 - **Teaches the policy.** "What does rule 2.2 mean?" and "Give me a starter MERGE-POLICY.md" are handled by the
   `adopt-merge-policy` skill, which also explains which keys to tune first.
 - **Never bypasses.** The agent is instructed, in the prompt and in both skills, to suggest satisfying a rule or
@@ -53,7 +53,7 @@ GET <feed>?jira=KAN-3                               stored verdicts of a work it
 The feed is read-only and returns verdict records only; it is not authenticated, so share its URL like a link. `live=1`
 evaluates without touching the verdict the merge check stored, so `stored-verdict` always shows the merge check's own
 result. The same feed drives the Jira Automation template in [`docs/AUTOMATION.md`](docs/AUTOMATION.md): comment on a
-work item when it is moved to a ready status while a pull request is still held, with no code.
+work item when it is moved to a ready status, listing the stored verdict of each of its pull requests, with no code.
 
 ## Try it
 
@@ -64,8 +64,9 @@ work item when it is moved to a ready status while a pull request is still held,
 3. Ask the conversation starters.
 4. From a coding agent: a site admin turns on *Expose tools to MCP-compatible apps* (Atlassian Administration → Apps →
    Sites → your site → Connected apps → Merge Gate Explainer), then
-   `claude mcp add --transport http merge-policy-gate https://mcp.atlassian.com/forge/3bf737b7-2d6f-4c7e-a8d5-93a66aef739c`
-   and `/mcp` to sign in. The gate's own install lives on a Bitbucket workspace, which the MCP consent screen cannot
+   `claude mcp add --transport http merge-policy-gate https://mcp.atlassian.com/forge/065314e6-f0ea-4b6c-bd95-84d37f955d05`
+   and `/mcp` to sign in. That id is the judges build linked from Devpost; the Marketplace listing (used in the video)
+   is `3bf737b7-2d6f-4c7e-a8d5-93a66aef739c`. The gate's own install lives on a Bitbucket workspace, which the MCP consent screen cannot
    pick, so this app is where external clients connect.
 
 ## Develop

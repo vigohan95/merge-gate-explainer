@@ -8,7 +8,7 @@ export const RULES = Object.freeze({
   "§3.5": "Draft pull requests do not merge while block_drafts is on (the default).",
   "§3.6": "A human approval is an Approved review from someone other than the author.",
   "§4.1": "The linked Jira work item (key in the branch name or title) must be present, and in an allowed status when statuses are configured.",
-  "§5.1": "Every verdict cites the rules it relied on, and when the gate cannot decide for the current head (an error, or a stored verdict for an older commit) it holds.",
+  "§5.1": "Every verdict cites the rules it relied on, and when the gate cannot decide for the current head (an error, a stored verdict for an older commit, or a stored pass that lost an approval it counted) it holds.",
 });
 
 export function unblockHint(rule) {
@@ -24,7 +24,7 @@ export function unblockHint(rule) {
     case "§4.1":
       return "Put the Jira key in the branch name or title, or adjust jira_required / jira_allowed_statuses in MERGE-POLICY.md.";
     case "§5.1":
-      return "The pull request moved since this verdict. Re-evaluate it for a fresh answer; the merge check stores a new one on the next push, approval or merge.";
+      return "The gate could not confirm this verdict for the current pull request. Re-evaluate it for a fresh answer; the merge check stores a new one on the next push, approval or merge.";
     default:
       return "See MERGE-POLICY.md on the destination branch.";
   }

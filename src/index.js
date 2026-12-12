@@ -192,7 +192,9 @@ export async function workItemPullRequests(payload, context) {
   let gateNote = null;
   if (feed.error === "not connected") gateNote = NOT_CONNECTED;
   else if (feed.status !== 200) gateNote = `The gate answered ${feed.status}: ${feed.body?.error || ""}`;
-  else gateKnown = feed.body?.pullRequests || [];
+  // A 200 that is not a list (an HTML page, a changed shape) is not "nothing evaluated".
+  else if (!Array.isArray(feed.body?.pullRequests)) gateNote = "The gate answered, but not with a list of pull requests.";
+  else gateKnown = feed.body.pullRequests;
   const verdicts = [];
   for (const rec of gateKnown.slice(0, 5)) {
     let fresh = rec;

@@ -230,6 +230,8 @@ export async function workItemPullRequests(payload, context) {
     gateNote: gateNote || undefined,
     summary: verdicts.length
       ? `${key} is ${status || "in an unknown status"}; ${verdicts.filter((v) => v.verdict === "held").length} of ${verdicts.length} evaluated pull request(s) held.`
-      : `${key} is ${status || "in an unknown status"}; the gate has not evaluated any pull request for it yet.`,
+      : gateNote
+        ? `${key} is ${status || "in an unknown status"}; the gate's list for it could not be read, so which pull requests it evaluated is unknown.`
+        : `${key} is ${status || "in an unknown status"}; the gate has not evaluated any pull request for it yet.`,
   };
 }

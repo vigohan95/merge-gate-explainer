@@ -59,17 +59,19 @@ work item when it is moved to a ready status, listing the stored verdict of each
 
 ## Try it
 
-1. Install the gate on a Bitbucket workspace and the Explainer on a Jira site (installation links are on the Devpost
-   page; see `JUDGES.md` in the gate repository for the full judge path).
-2. In Rovo chat choose **Merge Gate Explainer** and paste the gate's feed URL:
-   `Connect this site to the Merge Policy Gate. The verdict feed URL is https://…hello.atlassian-dev.net/x1/…`
-3. Ask the conversation starters.
-4. From a coding agent: a site admin turns on *Expose tools to MCP-compatible apps* (Atlassian Administration → Apps →
-   Sites → your site → Connected apps → Merge Gate Explainer), then
-   `claude mcp add --transport http merge-policy-gate https://mcp.atlassian.com/forge/065314e6-f0ea-4b6c-bd95-84d37f955d05`
-   and `/mcp` to sign in. That id is the judges build linked from Devpost; the Marketplace listing (used in the video)
-   is `3bf737b7-2d6f-4c7e-a8d5-93a66aef739c`. The gate's own install lives on a Bitbucket workspace, which the MCP consent screen cannot
-   pick, so this app is where external clients connect.
+Install *Merge Gate Explainer judges* on a Jira site with Rovo using the install link in the Devpost submission. This copy already reads the public demo repository. You can skip Bitbucket setup.
+
+In Rovo chat, choose *Merge Gate Explainer* and ask “Why is pull request 2 in hanvigo-dev/gate-demo held?”
+
+Look for two reasons. The pull request touches the Dockerfile (§2.1) and upgrades httpx to a new major version (§2.2). Both need approval from someone other than the author. Now ask “Why does pull request 4 in hanvigo-dev/gate-demo pass?” It also upgrades httpx. Someone other than the author approved it.
+
+The Jira work item KAN-3 lives on the demo site. In the [recording at 1:48](https://youtu.be/q_LmQi_5XvE?t=108), I ask the work item tool about KAN-3. [Teamwork Graph links it to PR 3](https://youtu.be/q_LmQi_5XvE?t=110). The [Explainer suggests splitting the change](https://youtu.be/q_LmQi_5XvE?t=116) because it exceeds the repository’s line limit. An approval alone won’t fix that.
+
+For the judges’ MCP endpoint and setup, see the [judge guide](https://github.com/vigohan95/merge-policy-gate/blob/main/JUDGES.md#mcp-coding-agents).
+
+### Using your own gate
+
+The judges’ copy always reads the demo feed. The separate build submitted to Marketplace works with a gate you install on your own Bitbucket workspace. In that build, a Jira administrator connects the gate’s feed once in Rovo chat.
 
 ## Develop
 

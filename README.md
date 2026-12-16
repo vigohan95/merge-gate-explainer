@@ -7,6 +7,13 @@ app for Jira with a Rovo agent that answers, in one screen, the question every h
 
 Built for Codegeist 2026. Apache-2.0 licensed (the Marketplace listing uses the same license).
 
+## One minute, no install
+
+KAN-3 lives on our demo Jira site, so it won't open for you. [Watch me ask about it at 1:48](https://youtu.be/q_LmQi_5XvE?t=108):
+the `work-item-pull-requests` tool runs over MCP. By 1:52 it has the status and PR 3 from Teamwork Graph. At 1:56
+the gate's verdict reads held under §3.4, 520 lines against a limit of 400, and the fix is to split the pull request.
+To try it on your own site, see **Try it** below.
+
 ## What it does
 
 - **Explains a verdict.** "Why is pull request 2 in hanvigo-dev/gate-demo held?" → live evaluation through the gate,

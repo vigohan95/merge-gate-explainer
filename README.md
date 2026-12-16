@@ -72,7 +72,7 @@ In Rovo chat, choose *Merge Gate Explainer* and ask “Why is pull request 2 in 
 
 Look for two reasons. The pull request touches the Dockerfile (§2.1) and upgrades httpx to a new major version (§2.2). Both need approval from someone other than the author. Now ask “Why does pull request 4 in hanvigo-dev/gate-demo pass?” It also upgrades httpx. Someone other than the author approved it.
 
-The Jira work item KAN-3 lives on the demo site. In the [recording at 1:48](https://youtu.be/q_LmQi_5XvE?t=108), I ask the work item tool about KAN-3. [Teamwork Graph links it to PR 3](https://youtu.be/q_LmQi_5XvE?t=110). The [Explainer suggests splitting the change](https://youtu.be/q_LmQi_5XvE?t=116) because it exceeds the repository’s line limit. An approval alone won’t fix that.
+To check the size rule from the KAN-3 recording, ask “Why is pull request 3 in hanvigo-dev/gate-demo held?” Expect §3.4. An approval alone won’t fix that.
 
 For the judges’ MCP endpoint and setup, see the [judge guide](https://github.com/vigohan95/merge-policy-gate/blob/main/JUDGES.md#mcp-coding-agents).
 

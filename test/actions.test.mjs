@@ -1,6 +1,4 @@
-// The six actions, run offline against verdict-feed answers recorded from the production gate
-// (test/fixtures, hanvigo-dev/gate-demo PRs 2, 3, 4 and work item KAN-3). @forge/api and @forge/kvs are swapped for
-// fakes, so every Jira, Teamwork Graph and feed call is recorded and can be asserted in order.
+// Replay recorded gate verdicts offline. Mock Forge calls to check their order.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -15,6 +13,7 @@ let env;
 function reset() {
   env = {
     calls: [],
+    graphRequests: [],
     store: new Map([["gate:feedUrl", FEED]]),
     admin: true,
     issue: { status: 200, body: { id: "10003", fields: { summary: "Generated fixture rows", status: { name: "In Progress" } } } },
@@ -38,6 +37,7 @@ globalThis.__explainerFakes = {
       },
       requestTeamworkGraph: async (query, vars, op) => {
         env.calls.push(`graph ${op} ${vars.id}`);
+        env.graphRequests.push({ query, vars });
         return Response.json(env.graph(vars));
       },
     }),
@@ -70,7 +70,7 @@ const hooks = registerHooks({
   },
 });
 const app = await import("../src/index.js");
-const { RULES, unblockHint, policyTemplateText, DEFAULT_POLICY } = await import("../src/rules.js");
+const { RULES, unblockHint, DEFAULT_POLICY } = await import("../src/rules.js");
 hooks.deregister();
 
 test.beforeEach(reset);
@@ -118,7 +118,9 @@ test("PR 2 (recorded): held under §2.1 and §2.2, each with its unblock step", 
     "§2.1 protected paths changed without a human approval: Dockerfile",
     "§2.2 dependency changes need a human approval: httpx (major)",
   ]);
-  assert.deepEqual(out.howToUnblock, [`§2.1: ${unblockHint("§2.1")}`, `§2.2: ${unblockHint("§2.2")}`]);
+  assert.equal(out.howToUnblock.length, 2);
+  assert.match(out.howToUnblock[0], /^§2\.1: Ask a reviewer who is not the author to approve/);
+  assert.match(out.howToUnblock[1], /^§2\.2: Get a reviewer's approval for the major bump/);
 });
 
 test("PR 3 (recorded): held under §3.4 only, the fix is splitting or raising the limit", async () => {
@@ -126,7 +128,7 @@ test("PR 3 (recorded): held under §3.4 only, the fix is splitting or raising th
   assert.equal(out.verdict, "held");
   assert.deepEqual(out.reasons, ["§3.4 size limit exceeded: 520 lines / 1 files (max 400 / 20)"]);
   assert.equal(out.howToUnblock.length, 1);
-  assert.match(out.howToUnblock[0], /^§3\.4: Split the pull request/);
+  assert.match(out.howToUnblock[0], /^§3\.4: Split the pull request .*, or raise the limits in MERGE-POLICY\.md/);
 });
 
 test("PR 4 (recorded): the same httpx bump passes once someone other than the author approved", async () => {
@@ -144,6 +146,14 @@ test("explain-pull-request reports an unreachable gate instead of throwing", asy
   };
   const out = await app.explainPullRequest({ workspace: "hanvigo-dev", repository: "gate-demo", pullRequestId: 2 });
   assert.match(out, /could not evaluate hanvigo-dev\/gate-demo#2: the gate could not be reached \(getaddrinfo ENOTFOUND\)/);
+});
+
+test("stored-verdict returns what the merge check stored, without asking for a live run", async () => {
+  env.feed = (q) => (q.live ? [500, { error: "unexpected live call" }] : [200, KAN3.pullRequests[0]]);
+  const out = await app.storedVerdict({ workspace: "hanvigo-dev", repository: "gate-demo", pullRequestId: 3 });
+  assert.deepEqual(env.calls, ["feed ?workspace=hanvigo-dev&repository=gate-demo&pr=3"]);
+  assert.equal(out.verdict, "held");
+  assert.equal(out.evaluatedAt, KAN3.pullRequests[0].evaluatedAt);
 });
 
 test("stored-verdict: a pull request the merge check has not seen yet gets the 404 explanation", async () => {
@@ -169,20 +179,33 @@ test("explain-rule accepts '2.2', '§2.2' and 'rule 2.2'; an unknown rule lists 
   assert.deepEqual(unknown.known, Object.keys(RULES));
 });
 
-test("every rule in the catalogue has its own unblock step", () => {
+// §3.6 only defines what counts as an approval; it never holds a pull request on its own.
+test("each blocking rule has a specific unblock hint", () => {
   const fallback = unblockHint("§0.0");
   for (const id of Object.keys(RULES).filter((r) => r !== "§3.6")) assert.notEqual(unblockHint(id), fallback, id);
 });
 
-test("policy-template: the markdown block and the JSON defaults carry the same limits", async () => {
+const toYaml = (o, pad = "") =>
+  Object.entries(o)
+    .map(([k, v]) =>
+      v && typeof v === "object" && !Array.isArray(v) ? `${pad}${k}:\n${toYaml(v, pad + "  ")}` : `${pad}${k}: ${JSON.stringify(v).replaceAll('","', '", "')}`,
+    )
+    .join("\n");
+
+test("policy-template: the markdown block and the JSON defaults are the same policy", async () => {
   const md = await app.policyTemplate({});
   assert.equal(md.path, "MERGE-POLICY.md");
-  assert.equal(md.content, policyTemplateText());
-  assert.match(md.content, /max_changed_lines: 400/);
+  // rules.js may be checked out with CRLF; the policy is the same either way.
+  const text = md.content.replace(/\r\n/g, "\n");
+  assert.match(text, /^  max_changed_lines: 400$/m);
+  assert.match(text, /^  max_changed_files: 20$/m);
   const json = await app.policyTemplate({ format: "JSON" });
-  assert.equal(json.defaults.limits.max_changed_lines, 400);
-  assert.equal(json.defaults, DEFAULT_POLICY);
-  for (const id of ["§2.1", "§2.2", "§3.4", "§3.5", "§3.6", "§4.1"]) assert.ok(md.content.includes(id), id);
+  assert.deepEqual(json.defaults, DEFAULT_POLICY);
+  assert.deepEqual(json.defaults.limits, { max_changed_lines: 400, max_changed_files: 20 });
+  const { version, ...policy } = json.defaults;
+  assert.equal(version, 1);
+  assert.ok(text.includes("```yaml\n# merge-policy\n" + toYaml(policy) + "\n```"), "YAML block differs from the JSON defaults");
+  for (const id of ["§2.1", "§2.2", "§3.4", "§3.5", "§3.6", "§4.1"]) assert.ok(text.includes(id), id);
 });
 
 test("work-item-pull-requests rejects a malformed key without calling anything", async () => {
@@ -210,7 +233,7 @@ test("work-item-pull-requests refuses when the user's Jira read cannot be made",
 test("KAN-3 (recorded): graph status drives the live re-check, PR 3 held under §3.4", async () => {
   env.graph = () => ({
     data: {
-      objects: [{ id: "x", data: { __typename: "JiraWorkItem", key: "KAN-3", summary: "Generated fixture rows", status: { name: "In Review" }, assignee: { name: "Han" }, webUrl: "https://site/browse/KAN-3" } }],
+      objects: [{ id: "x", data: { __typename: "JiraWorkItem", key: "KAN-3", summary: "Generated fixture rows", status: { name: "In Review" }, assignee: { name: "Demo Reviewer" }, webUrl: "https://site/browse/KAN-3" } }],
       jiraWorkItemLinkedExternalPullRequests: {
         edges: [{ node: { __typename: "ExternalPullRequest", displayId: "3", title: "KAN-3: add generated fixture rows", url: "https://bitbucket.org/hanvigo-dev/gate-demo/pull-requests/3", status: "OPEN", provider: { name: "Bitbucket" }, reviewers: [{ approvalStatus: "UNAPPROVED" }] } }],
       },
@@ -223,6 +246,12 @@ test("KAN-3 (recorded): graph status drives the live re-check, PR 3 held under �
     "feed ?jira=KAN-3",
     "feed ?workspace=hanvigo-dev&repository=gate-demo&pr=3&live=1&jiraStatus=In+Review",
   ]);
+  // The status comes from objects(ids:); the real graph rejects the query without ids.
+  const ari = "ari:cloud:jira:c1:issue/10003";
+  assert.deepEqual(env.graphRequests.map((r) => r.vars), [{ id: ari, ids: [ari] }]);
+  assert.match(env.graphRequests[0].query, /\$ids: \[ID!\]!/);
+  assert.match(env.graphRequests[0].query, /objects\(ids: \$ids\)/);
+  assert.match(env.graphRequests[0].query, /jiraWorkItemLinkedExternalPullRequests\(id: \$id,/);
   assert.equal(out.workItem.status, "In Review");
   assert.equal(out.workItem.statusSource, "teamwork-graph (asUser)");
   assert.deepEqual(out.linkedPullRequestsInGraph.map((p) => [p.number, p.provider, p.approvals]), [["3", "Bitbucket", 0]]);
@@ -230,6 +259,8 @@ test("KAN-3 (recorded): graph status drives the live re-check, PR 3 held under �
   assert.equal(out.gateVerdicts[0].verdict, "held");
   assert.deepEqual(out.gateVerdicts[0].rulesCited, ["§2.1", "§2.2", "§3.4", "§3.5"]);
   assert.equal(out.gateVerdicts[0].evaluatedAt, LIVE[3].evaluatedAt);
+  assert.equal(out.gateVerdicts[0].howToUnblock.length, 1);
+  assert.match(out.gateVerdicts[0].howToUnblock[0], /^§3\.4: Split the pull request/);
   assert.equal(out.summary, "KAN-3 is In Review; 1 of 1 evaluated pull request(s) held.");
   assert.equal(out.graphNotes, undefined);
 });
@@ -248,18 +279,45 @@ test("the cloud id comes from installContext when the context has none", async (
   assert.ok(env.calls.includes("graph mpg_workItem ari:cloud:jira:0a1b2c3d-0000-4000-8000-000000000000:issue/10003"));
 });
 
-test("a live answer for another pull request, or one now linked to another key, keeps the stored verdict", async () => {
-  for (const live of [{ ...LIVE[4], allowed: true }, { ...LIVE[3], allowed: true, facts: { ...LIVE[3].facts, jira: { key: "KAN-9" } } }]) {
-    reset();
+// Each case is PR 3's real answer turned into a pass with one field changed, so only that field's check can keep
+// the stored hold.
+const passingPr3 = ({ facts, ...change } = {}) => ({ ...LIVE[3], allowed: true, violated: [], ...change, facts: { ...LIVE[3].facts, ...facts } });
+const notThisPr = {
+  "another pull request number": passingPr3({ prId: 4 }),
+  "another repository": passingPr3({ repo: "gate-demo-fork" }),
+  "another workspace": passingPr3({ workspace: "someone-else" }),
+  "the same pull request now linked to KAN-9": passingPr3({ facts: { jira: { key: "KAN-9", found: true, status: null } } }),
+};
+for (const [label, live] of Object.entries(notThisPr)) {
+  test(`a live answer for ${label} keeps the stored verdict`, async () => {
     env.feed = (q) => (q.jira ? [200, KAN3] : [200, live]);
     const out = await app.workItemPullRequests({ issueKey: "KAN-3" }, { cloudId: "c1" });
+    assert.equal(out.gateVerdicts[0].pullRequest, "hanvigo-dev/gate-demo#3");
     assert.equal(out.gateVerdicts[0].verdict, "held");
     assert.equal(out.gateVerdicts[0].evaluatedAt, KAN3.pullRequests[0].evaluatedAt);
-  }
+  });
+}
+
+test("a live pass for the same pull request and key replaces the stored hold", async () => {
+  const live = passingPr3();
+  env.feed = (q) => (q.jira ? [200, KAN3] : [200, live]);
+  const out = await app.workItemPullRequests({ issueKey: "KAN-3" }, { cloudId: "c1" });
+  assert.equal(out.gateVerdicts[0].verdict, "pass");
+  assert.equal(out.gateVerdicts[0].evaluatedAt, live.evaluatedAt);
+  assert.deepEqual(out.gateVerdicts[0].howToUnblock, []);
+  assert.equal(out.summary, "KAN-3 is In Progress; 0 of 1 evaluated pull request(s) held.");
 });
 
 test("a failed live re-check keeps the stored verdict", async () => {
   env.feed = (q) => (q.jira ? [200, KAN3] : [502, "<html>Bad gateway</html>"]);
+  const out = await app.workItemPullRequests({ issueKey: "KAN-3" }, { cloudId: "c1" });
+  assert.equal(out.gateVerdicts[0].verdict, "held");
+  assert.equal(out.gateVerdicts[0].evaluatedAt, KAN3.pullRequests[0].evaluatedAt);
+});
+
+// A proxy can put a well-formed body behind an error status; the status decides, not the shape.
+test("a live re-check that is not a 200 keeps the stored verdict even when its body is a valid pass", async () => {
+  env.feed = (q) => (q.jira ? [200, KAN3] : [502, passingPr3()]);
   const out = await app.workItemPullRequests({ issueKey: "KAN-3" }, { cloudId: "c1" });
   assert.equal(out.gateVerdicts[0].verdict, "held");
   assert.equal(out.gateVerdicts[0].evaluatedAt, KAN3.pullRequests[0].evaluatedAt);

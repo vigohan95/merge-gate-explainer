@@ -18,6 +18,7 @@ function reset() {
     admin: true,
     issue: { status: 200, body: { id: "10003", fields: { summary: "Generated fixture rows", status: { name: "In Progress" } } } },
     graph: () => ({ data: { objects: [] } }),
+    tenant: { status: 200, body: { cloudId: "app-cloud" } },
     feed: (q) => {
       if (q.jira) return [200, KAN3];
       if (q.live === "1") return [200, LIVE[q.pr]];
@@ -25,6 +26,34 @@ function reset() {
     },
   };
 }
+
+// The real graph answers only the fields a query selects, so the fake trims its canned answer the same way;
+// otherwise a field dropped from the query would still reach the result.
+function selection(query) {
+  const tokens = query.replace(/\([^)]*\)/g, "").match(/\.\.\.\s*on\s+\w+|\w+|[{}]/g);
+  let i = tokens.indexOf("{") + 1;
+  const set = () => {
+    const fields = [];
+    while (tokens[i] !== "}") {
+      const t = tokens[i++];
+      const sub = tokens[i] === "{" ? (i++, set()) : null;
+      fields.push(t.startsWith("...") ? { on: t.split(/\s+/).pop(), sub } : { name: t, sub });
+    }
+    i++;
+    return fields;
+  };
+  return set();
+}
+const pick = (v, sel) => {
+  if (v == null || !sel) return v;
+  if (Array.isArray(v)) return v.map((x) => pick(x, sel));
+  const out = {};
+  for (const f of sel) {
+    if (f.on) v.__typename === f.on && Object.assign(out, pick(v, f.sub));
+    else if (f.name in v) out[f.name] = pick(v[f.name], f.sub);
+  }
+  return out;
+};
 
 globalThis.__explainerFakes = {
   api: {
@@ -37,11 +66,22 @@ globalThis.__explainerFakes = {
       },
       requestTeamworkGraph: async (query, vars, op) => {
         env.calls.push(`graph ${op} ${vars.id}`);
-        env.graphRequests.push({ query, vars });
-        return Response.json(env.graph(vars));
+        env.graphRequests.push({ query, vars, op });
+        const named = /^\s*query\s+(\w+)/.exec(query)?.[1];
+        if (named !== op) return Response.json({ errors: [{ message: `operation name ${op} does not match query ${named}` }] }, { status: 400 });
+        const body = env.graph(vars);
+        return Response.json(body.data ? { ...body, data: pick(body.data, selection(query)) } : body);
       },
     }),
-    asApp: () => ({ requestJira: async () => Response.json({ cloudId: "app-cloud" }) }),
+    asApp: () => ({
+      requestJira: async (path) => {
+        env.calls.push(`app ${path}`);
+        if (env.tenant instanceof Error) throw env.tenant;
+        if (path !== "/_edge/tenant_info") return Response.json({ error: "not found" }, { status: 404 });
+        const { status, body } = env.tenant;
+        return typeof body === "string" ? new Response(body, { status }) : Response.json(body, { status });
+      },
+    }),
   },
   fetch: async (url) => {
     const u = new URL(url);
@@ -131,7 +171,7 @@ test("PR 3 (recorded): held under §3.4 only, the fix is splitting or raising th
   assert.match(out.howToUnblock[0], /^§3\.4: Split the pull request .*, or raise the limits in MERGE-POLICY\.md/);
 });
 
-test("PR 4 (recorded): the same httpx bump passes once someone other than the author approved", async () => {
+test("PR 4 (recorded): the same httpx bump passes after a non-author approves it", async () => {
   const out = await app.explainPullRequest({ workspace: "hanvigo-dev", repository: "gate-demo", pullRequestId: 4 });
   assert.equal(out.verdict, "pass");
   assert.equal(out.facts.approvalsByOthers, 1);
@@ -205,6 +245,8 @@ test("policy-template: the markdown block and the JSON defaults are the same pol
   const { version, ...policy } = json.defaults;
   assert.equal(version, 1);
   assert.ok(text.includes("```yaml\n# merge-policy\n" + toYaml(policy) + "\n```"), "YAML block differs from the JSON defaults");
+  // The gate reads the first block it finds, so a second one would make the check above pass on the wrong block.
+  assert.equal(text.split("```yaml\n# merge-policy\n").length, 2, "more than one policy block");
   for (const id of ["§2.1", "§2.2", "§3.4", "§3.5", "§3.6", "§4.1"]) assert.ok(text.includes(id), id);
 });
 
@@ -252,8 +294,12 @@ test("KAN-3 (recorded): graph status drives the live re-check, PR 3 held under �
   assert.match(env.graphRequests[0].query, /\$ids: \[ID!\]!/);
   assert.match(env.graphRequests[0].query, /objects\(ids: \$ids\)/);
   assert.match(env.graphRequests[0].query, /jiraWorkItemLinkedExternalPullRequests\(id: \$id,/);
+  assert.match(env.graphRequests[0].query, /^query mpg_workItem\(/);
   assert.equal(out.workItem.status, "In Review");
   assert.equal(out.workItem.statusSource, "teamwork-graph (asUser)");
+  assert.equal(out.workItem.summary, "Generated fixture rows");
+  assert.equal(out.workItem.assignee, "Demo Reviewer");
+  assert.equal(out.workItem.url, "https://site/browse/KAN-3");
   assert.deepEqual(out.linkedPullRequestsInGraph.map((p) => [p.number, p.provider, p.approvals]), [["3", "Bitbucket", 0]]);
   assert.equal(out.gateVerdicts.length, 1);
   assert.equal(out.gateVerdicts[0].verdict, "held");
@@ -284,23 +330,67 @@ test("a graph work item without a status: the REST status is used and labelled a
 test("the cloud id comes from installContext when the context has none", async () => {
   await app.workItemPullRequests({ issueKey: "KAN-3" }, { installContext: "ari:cloud:jira::site/0a1b2c3d-0000-4000-8000-000000000000" });
   assert.ok(env.calls.includes("graph mpg_workItem ari:cloud:jira:0a1b2c3d-0000-4000-8000-000000000000:issue/10003"));
+  assert.ok(!env.calls.some((c) => c.startsWith("app ")));
 });
 
-// Each case is PR 3's real answer turned into a pass with one field changed, so only that field's check can keep
-// the stored hold.
-const passingPr3 = ({ facts, ...change } = {}) => ({ ...LIVE[3], allowed: true, violated: [], ...change, facts: { ...LIVE[3].facts, ...facts } });
+test("with no cloud id in the context, the app's tenant_info supplies it", async () => {
+  await app.workItemPullRequests({ issueKey: "KAN-3" }, {});
+  assert.ok(env.calls.includes("app /_edge/tenant_info"));
+  assert.ok(env.calls.includes("graph mpg_workItem ari:cloud:jira:app-cloud:issue/10003"));
+});
+
+// The user's REST read already succeeded, so losing the cloud id only costs the graph half of the answer.
+const badTenant = {
+  "answers 500": { status: 500, body: { error: "boom" } },
+};
+for (const [label, tenant] of Object.entries(badTenant)) {
+  test(`tenant_info that ${label}: no graph call, the answer still has the REST status and the gate verdicts`, async () => {
+    env.tenant = tenant;
+    const out = await app.workItemPullRequests({ issueKey: "KAN-3" }, {});
+    assert.ok(!env.calls.some((c) => c.startsWith("graph ")));
+    assert.equal(out.workItem.status, "In Progress");
+    assert.equal(out.workItem.statusSource, "jira-rest");
+    assert.deepEqual(out.graphNotes, ["no cloudId in context"]);
+    assert.equal(out.gateVerdicts.length, 1);
+  });
+}
+
+test("graph errors next to a work item the graph did return are not reported as graph notes", async () => {
+  env.graph = () => ({
+    data: { objects: [{ id: "x", data: { __typename: "JiraWorkItem", key: "KAN-3", status: { name: "In Review" } } }] },
+    errors: [{ message: "linked pull requests unavailable" }],
+  });
+  const out = await app.workItemPullRequests({ issueKey: "KAN-3" }, { cloudId: "c1" });
+  assert.equal(out.workItem.statusSource, "teamwork-graph (asUser)");
+  assert.equal(out.graphNotes, undefined);
+});
+
+// Each case is PR 3's real answer turned into a pass (300 lines, under the limit) with one field changed, so only
+// that field's check can keep the stored hold.
+const passingPr3 = ({ facts, ...change } = {}) => ({
+  ...LIVE[3],
+  allowed: true,
+  violated: [],
+  satisfied: ["§2.1", "§2.2", "§3.4", "§3.5"],
+  reasons: ["all policy rules satisfied"],
+  ...change,
+  facts: { ...LIVE[3].facts, changedLines: 300, ...facts },
+});
 const notThisPr = {
-  "another pull request number": passingPr3({ prId: 4 }),
-  "another repository": passingPr3({ repo: "gate-demo-fork" }),
-  "another workspace": passingPr3({ workspace: "someone-else" }),
-  "the same pull request now linked to KAN-9": passingPr3({ facts: { jira: { key: "KAN-9", found: true, status: null } } }),
+  "for another pull request number": passingPr3({ prId: 4 }),
+  "for another repository": passingPr3({ repo: "gate-demo-fork" }),
+  "for another workspace": passingPr3({ workspace: "someone-else" }),
+  "for the same pull request now linked to KAN-9": passingPr3({ facts: { jira: { key: "KAN-9", found: true, status: null } } }),
+  "with no Jira key": passingPr3({ facts: { jira: { found: false, status: null } } }),
+  'whose allowed is the string "true"': passingPr3({ allowed: "true" }),
 };
 for (const [label, live] of Object.entries(notThisPr)) {
-  test(`a live answer for ${label} keeps the stored verdict`, async () => {
+  test(`a live answer ${label} keeps the stored verdict`, async () => {
     env.feed = (q) => (q.jira ? [200, KAN3] : [200, live]);
     const out = await app.workItemPullRequests({ issueKey: "KAN-3" }, { cloudId: "c1" });
     assert.equal(out.gateVerdicts[0].pullRequest, "hanvigo-dev/gate-demo#3");
     assert.equal(out.gateVerdicts[0].verdict, "held");
+    assert.deepEqual(out.gateVerdicts[0].reasons, KAN3.pullRequests[0].reasons);
     assert.equal(out.gateVerdicts[0].evaluatedAt, KAN3.pullRequests[0].evaluatedAt);
   });
 }
@@ -310,6 +400,7 @@ test("a live pass for the same pull request and key replaces the stored hold", a
   env.feed = (q) => (q.jira ? [200, KAN3] : [200, live]);
   const out = await app.workItemPullRequests({ issueKey: "KAN-3" }, { cloudId: "c1" });
   assert.equal(out.gateVerdicts[0].verdict, "pass");
+  assert.deepEqual(out.gateVerdicts[0].reasons, ["all policy rules satisfied"]);
   assert.equal(out.gateVerdicts[0].evaluatedAt, live.evaluatedAt);
   assert.deepEqual(out.gateVerdicts[0].howToUnblock, []);
   assert.equal(out.summary, "KAN-3 is In Progress; 0 of 1 evaluated pull request(s) held.");
@@ -349,5 +440,6 @@ test("at most five pull requests are re-checked per work item", async () => {
   env.feed = (q) => (q.jira ? [200, { key: "KAN-3", pullRequests: many }] : [200, { ...LIVE[3], prId: Number(q.pr) }]);
   const out = await app.workItemPullRequests({ issueKey: "KAN-3" }, { cloudId: "c1" });
   assert.equal(out.gateVerdicts.length, 5);
-  assert.equal(env.calls.filter((c) => c.includes("live=1")).length, 5);
+  const rechecked = env.calls.filter((c) => c.includes("live=1")).map((c) => new URLSearchParams(c.slice("feed ".length)).get("pr"));
+  assert.deepEqual(rechecked, ["1", "2", "3", "4", "5"]);
 });

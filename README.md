@@ -84,7 +84,7 @@ The judges’ copy always reads the demo feed. The separate build submitted to M
 
 ```
 npm install
-npm test     # 27 tests, no network, Node 22.15 or newer
+npm test     # 34 offline tests, Node 22.15+ (22.x) or Node 24+
 forge lint
 forge deploy -e development
 forge install --upgrade --site <site>.atlassian.net --product jira -e development   # after scope changes

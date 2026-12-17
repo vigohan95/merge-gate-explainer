@@ -68,7 +68,7 @@ globalThis.__explainerFakes = {
         env.calls.push(`graph ${op} ${vars.id}`);
         env.graphRequests.push({ query, vars, op });
         const named = /^\s*query\s+(\w+)/.exec(query)?.[1];
-        if (named !== op) return Response.json({ errors: [{ message: `operation name ${op} does not match query ${named}` }] }, { status: 400 });
+        if (op && named !== op) return Response.json({ errors: [{ message: `operation name ${op} does not match query ${named}` }] }, { status: 400 });
         const body = env.graph(vars);
         return Response.json(body.data ? { ...body, data: pick(body.data, selection(query)) } : body);
       },
@@ -180,10 +180,12 @@ test("PR 4 (recorded): the same httpx bump passes after a non-author approves it
 });
 
 // A throwing feed handler rejects the fake fetch, which is what a DNS or TLS failure looks like.
+const unreachable = () => {
+  throw new Error("getaddrinfo ENOTFOUND");
+};
+
 test("explain-pull-request reports an unreachable gate instead of throwing", async () => {
-  env.feed = () => {
-    throw new Error("getaddrinfo ENOTFOUND");
-  };
+  env.feed = unreachable;
   const out = await app.explainPullRequest({ workspace: "hanvigo-dev", repository: "gate-demo", pullRequestId: 2 });
   assert.match(out, /could not evaluate hanvigo-dev\/gate-demo#2: the gate could not be reached \(getaddrinfo ENOTFOUND\)/);
 });
@@ -245,8 +247,10 @@ test("policy-template: the markdown block and the JSON defaults are the same pol
   const { version, ...policy } = json.defaults;
   assert.equal(version, 1);
   assert.ok(text.includes("```yaml\n# merge-policy\n" + toYaml(policy) + "\n```"), "YAML block differs from the JSON defaults");
-  // The gate reads the first block it finds, so a second one would make the check above pass on the wrong block.
-  assert.equal(text.split("```yaml\n# merge-policy\n").length, 2, "more than one policy block");
+  // The gate reads the first block it finds, in either opening its parser accepts, so a second block would make the
+  // check above pass on the wrong one.
+  const openings = text.match(/```yaml(?:[ \t]+merge-policy[ \t]*\n|[ \t]*\n[ \t]*#[ \t]*merge-policy[ \t]*\n)/g);
+  assert.equal(openings.length, 1, "more than one policy block");
   for (const id of ["§2.1", "§2.2", "§3.4", "§3.5", "§3.6", "§4.1"]) assert.ok(text.includes(id), id);
 });
 
@@ -294,7 +298,9 @@ test("KAN-3 (recorded): graph status drives the live re-check, PR 3 held under �
   assert.match(env.graphRequests[0].query, /\$ids: \[ID!\]!/);
   assert.match(env.graphRequests[0].query, /objects\(ids: \$ids\)/);
   assert.match(env.graphRequests[0].query, /jiraWorkItemLinkedExternalPullRequests\(id: \$id,/);
-  assert.match(env.graphRequests[0].query, /^query mpg_workItem\(/);
+  assert.equal(env.graphRequests[0].op, "mpg_workItem");
+  assert.match(env.graphRequests[0].query, /^\s*query\s+mpg_workItem\s*\(\$id: ID!, \$ids: \[ID!\]!\)/);
+  assert.match(env.graphRequests[0].query, /jiraWorkItemLinkedExternalPullRequests\(id: \$id, first: 25\)/);
   assert.equal(out.workItem.status, "In Review");
   assert.equal(out.workItem.statusSource, "teamwork-graph (asUser)");
   assert.equal(out.workItem.summary, "Generated fixture rows");
@@ -311,11 +317,14 @@ test("KAN-3 (recorded): graph status drives the live re-check, PR 3 held under �
   assert.equal(out.graphNotes, undefined);
 });
 
-test("KAN-3 with an empty graph: status falls back to the Jira REST read and the graph error is shown", async () => {
+test("KAN-3 with an empty graph: status, summary and assignee come from the Jira REST read, the graph error is shown", async () => {
+  env.issue.body.fields.assignee = { displayName: "REST Assignee" };
   env.graph = () => ({ errors: [{ message: "missing scope" }] });
   const out = await app.workItemPullRequests({ issueKey: "KAN-3" }, { cloudId: "c1" });
   assert.equal(out.workItem.status, "In Progress");
   assert.equal(out.workItem.statusSource, "jira-rest");
+  assert.equal(out.workItem.summary, "Generated fixture rows");
+  assert.equal(out.workItem.assignee, "REST Assignee");
   assert.match(out.graphNotes[0], /missing scope/);
   assert.ok(env.calls.includes("feed ?workspace=hanvigo-dev&repository=gate-demo&pr=3&live=1&jiraStatus=In+Progress"));
 });
@@ -325,6 +334,43 @@ test("a graph work item without a status: the REST status is used and labelled a
   const out = await app.workItemPullRequests({ issueKey: "KAN-3" }, { cloudId: "c1" });
   assert.equal(out.workItem.status, "In Progress");
   assert.equal(out.workItem.statusSource, "jira-rest");
+});
+
+test("a graph item with no status still supplies its summary, assignee and every linked pull request", async () => {
+  env.issue.body.fields = { summary: "Summary from REST", status: { name: "In Progress" }, assignee: { displayName: "REST Assignee" } };
+  const pr = (n, extra) => ({
+    __typename: "ExternalPullRequest",
+    displayId: String(n),
+    title: `KAN-3: part ${n}`,
+    url: `https://bitbucket.org/hanvigo-dev/gate-demo/pull-requests/${n}`,
+    provider: { name: "Bitbucket" },
+    ...extra,
+  });
+  env.graph = () => ({
+    data: {
+      objects: [{ id: "x", data: { __typename: "JiraWorkItem", key: "KAN-3", summary: "Summary from the graph", status: null, assignee: { name: "Graph Assignee" }, webUrl: "https://site/browse/KAN-3" } }],
+      jiraWorkItemLinkedExternalPullRequests: {
+        edges: [
+          { node: pr(3, { status: "OPEN", lastUpdatedAt: "2026-12-05T04:29:50Z", reviewers: [{ approvalStatus: "APPROVED" }, { approvalStatus: "UNAPPROVED" }, { approvalStatus: "APPROVED" }] }) },
+          { node: pr(5, { status: "MERGED", lastUpdatedAt: "2026-12-11T07:09:57Z" }) },
+        ],
+      },
+    },
+  });
+  const out = await app.workItemPullRequests({ issueKey: "KAN-3" }, { cloudId: "c1" });
+  assert.deepEqual(out.workItem, {
+    key: "KAN-3",
+    summary: "Summary from the graph",
+    status: "In Progress",
+    assignee: "Graph Assignee",
+    url: "https://site/browse/KAN-3",
+    statusSource: "jira-rest",
+  });
+  const link = (n) => ({ number: String(n), title: `KAN-3: part ${n}`, url: `https://bitbucket.org/hanvigo-dev/gate-demo/pull-requests/${n}`, provider: "Bitbucket" });
+  assert.deepEqual(out.linkedPullRequestsInGraph, [
+    { ...link(3), state: "OPEN", approvals: 2, lastUpdatedAt: "2026-12-05T04:29:50Z" },
+    { ...link(5), state: "MERGED", approvals: 0, lastUpdatedAt: "2026-12-11T07:09:57Z" },
+  ]);
 });
 
 test("the cloud id comes from installContext when the context has none", async () => {
@@ -342,11 +388,11 @@ test("with no cloud id in the context, the app's tenant_info supplies it", async
 // The user's REST read already succeeded, so losing the cloud id only costs the graph half of the answer.
 const badTenant = {
   "throws": new Error("socket hang up"),
-  "answers with an HTML page": { status: 200, body: "<html>login</html>" },
-  "answers 500": { status: 500, body: { error: "boom" } },
+  "returns HTML": { status: 200, body: "<html>login</html>" },
+  "returns HTTP 500": { status: 500, body: { cloudId: "from-an-error-page" } },
 };
 for (const [label, tenant] of Object.entries(badTenant)) {
-  test(`tenant_info that ${label}: no graph call, the answer still has the REST status and the gate verdicts`, async () => {
+  test(`tenant_info ${label}: no graph call, the answer still has the REST status and the gate verdicts`, async () => {
     env.tenant = tenant;
     const out = await app.workItemPullRequests({ issueKey: "KAN-3" }, {});
     assert.ok(!env.calls.some((c) => c.startsWith("graph ")));
@@ -357,7 +403,7 @@ for (const [label, tenant] of Object.entries(badTenant)) {
   });
 }
 
-test("graph errors next to a work item the graph did return are not reported as graph notes", async () => {
+test("Graph errors are omitted when the work item is available", async () => {
   env.graph = () => ({
     data: { objects: [{ id: "x", data: { __typename: "JiraWorkItem", key: "KAN-3", status: { name: "In Review" } } }] },
     errors: [{ message: "linked pull requests unavailable" }],
@@ -384,7 +430,7 @@ const notThisPr = {
   "for another workspace": passingPr3({ workspace: "someone-else" }),
   "for the same pull request now linked to KAN-9": passingPr3({ facts: { jira: { key: "KAN-9", found: true, status: null } } }),
   "with no Jira key": passingPr3({ facts: { jira: { found: false, status: null } } }),
-  'whose allowed is the string "true"': passingPr3({ allowed: "true" }),
+  'with allowed set to the string "true"': passingPr3({ allowed: "true" }),
 };
 for (const [label, live] of Object.entries(notThisPr)) {
   test(`a live answer ${label} keeps the stored verdict`, async () => {
@@ -413,6 +459,45 @@ test("a failed live re-check keeps the stored verdict", async () => {
   const out = await app.workItemPullRequests({ issueKey: "KAN-3" }, { cloudId: "c1" });
   assert.equal(out.gateVerdicts[0].verdict, "held");
   assert.equal(out.gateVerdicts[0].evaluatedAt, KAN3.pullRequests[0].evaluatedAt);
+});
+
+test("a live re-check that cannot reach the gate keeps the stored reasons, hints and time", async () => {
+  env.feed = (q) => (q.jira ? [200, KAN3] : unreachable());
+  const out = await app.workItemPullRequests({ issueKey: "KAN-3" }, { cloudId: "c1" });
+  const stored = KAN3.pullRequests[0];
+  assert.deepEqual(out.gateVerdicts[0].reasons, stored.reasons);
+  assert.deepEqual(out.gateVerdicts[0].howToUnblock, [`§3.4: ${unblockHint("§3.4")}`]);
+  assert.equal(out.gateVerdicts[0].evaluatedAt, stored.evaluatedAt);
+});
+
+// Recorded from merge-policy-gate's evaluate(): PR 3 cut to 300 lines under a policy that only allows Done. The
+// re-check passes the work item's real status, so the reason the gate holds it changes from size to status.
+const heldUnder41 = {
+  ...LIVE[3],
+  title: "KAN-3: add generated fixture rows (first part)",
+  allowed: false,
+  violated: ["§4.1"],
+  satisfied: ["§2.1", "§2.2", "§3.4", "§3.5"],
+  reasons: ['§4.1 KAN-3 is "In Progress"; allowed: Done'],
+  rules: ["§2.1", "§2.2", "§3.4", "§3.5", "§4.1"],
+  facts: { ...LIVE[3].facts, changedLines: 300, jira: { key: "KAN-3", found: true, status: "In Progress" } },
+};
+
+test("a live re-check held under §4.1 replaces the stored §3.4 title, reasons, rules, hint and time", async () => {
+  env.feed = (q) => (q.jira ? [200, KAN3] : [200, heldUnder41]);
+  const out = await app.workItemPullRequests({ issueKey: "KAN-3" }, { cloudId: "c1" });
+  assert.ok(env.calls.includes("feed ?workspace=hanvigo-dev&repository=gate-demo&pr=3&live=1&jiraStatus=In+Progress"));
+  assert.deepEqual(out.gateVerdicts, [
+    {
+      pullRequest: "hanvigo-dev/gate-demo#3",
+      title: heldUnder41.title,
+      verdict: "held",
+      reasons: heldUnder41.reasons,
+      rulesCited: heldUnder41.rules,
+      evaluatedAt: heldUnder41.evaluatedAt,
+      howToUnblock: [`§4.1: ${unblockHint("§4.1")}`],
+    },
+  ]);
 });
 
 // A proxy can put a well-formed body behind an error status; the status decides, not the shape.

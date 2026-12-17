@@ -7,6 +7,9 @@
   "main": "index.js",
   "license": "Apache-2.0",
   "private": true,
+  "scripts": {
+    "test": "node --test"
+  },
   "dependencies": {
     "@forge/api": "^6.0.0",
     "@forge/kvs": "^1.0.0"

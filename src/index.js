@@ -57,6 +57,9 @@ async function callFeed(params) {
   return { status: res.status, body };
 }
 
+// Status 0 means no HTTP answer came back at all, so there is no status code to quote.
+const gateProblem = (r) => (r.status === 0 ? r.body.error : `the gate answered ${r.status}${r.body?.error ? `: ${r.body.error}` : ""}`);
+
 const NOT_CONNECTED =
   "This site is not connected to a Merge Policy Gate yet. Paste the verdict feed URL (from `forge webtrigger list` in the merge-policy-gate app) and I will connect it.";
 
@@ -66,7 +69,7 @@ export async function explainPullRequest(payload) {
   if (!workspace || !repository || !pullRequestId) return "I need the workspace, the repository and the pull request number.";
   const r = await callFeed({ workspace, repository, pr: pullRequestId, live: "1" });
   if (r.error === "not connected") return NOT_CONNECTED;
-  if (r.status !== 200) return `The gate could not evaluate ${workspace}/${repository}#${pullRequestId}: ${r.body?.error || r.status}.`;
+  if (r.status !== 200) return `I could not evaluate ${workspace}/${repository}#${pullRequestId}: ${gateProblem(r)}.`;
   return present(r.body);
 }
 
@@ -77,7 +80,7 @@ export async function storedVerdict(payload) {
   const r = await callFeed({ workspace, repository, pr: pullRequestId });
   if (r.error === "not connected") return NOT_CONNECTED;
   if (r.status === 404) return `The merge check has not stored a verdict for ${workspace}/${repository}#${pullRequestId} yet. Ask me to evaluate it now.`;
-  if (r.status !== 200) return `The gate answered ${r.status}: ${r.body?.error || ""}.`;
+  if (r.status !== 200) return `I could not read the stored verdict for ${workspace}/${repository}#${pullRequestId}: ${gateProblem(r)}.`;
   return present(r.body);
 }
 
@@ -196,7 +199,7 @@ export async function workItemPullRequests(payload, context) {
   let gateKnown = [];
   let gateNote = null;
   if (feed.error === "not connected") gateNote = NOT_CONNECTED;
-  else if (feed.status !== 200) gateNote = `The gate answered ${feed.status}: ${feed.body?.error || ""}`;
+  else if (feed.status !== 200) gateNote = `I could not read the gate's list for ${key}: ${gateProblem(feed)}.`;
   // A 200 that is not a list (an HTML page, a changed shape) is not "nothing evaluated".
   else if (!Array.isArray(feed.body?.pullRequests)) gateNote = "The gate answered, but not with a list of pull requests.";
   else gateKnown = feed.body.pullRequests;
@@ -229,7 +232,7 @@ export async function workItemPullRequests(payload, context) {
       status,
       assignee: g?.assignee?.name || issue.fields?.assignee?.displayName || null,
       url: g?.webUrl || null,
-      statusSource: g?.status?.name ? `teamwork-graph (${graph.via})` : "jira-rest",
+      statusSource: g?.status?.name ? `teamwork-graph (${graph.via})` : status ? "jira-rest" : null,
     },
     linkedPullRequestsInGraph: linked,
     graphNotes: graph.errors.length && !g ? graph.errors : undefined,

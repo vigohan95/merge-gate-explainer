@@ -187,7 +187,20 @@ const unreachable = () => {
 test("explain-pull-request reports an unreachable gate instead of throwing", async () => {
   env.feed = unreachable;
   const out = await app.explainPullRequest({ workspace: "hanvigo-dev", repository: "gate-demo", pullRequestId: 2 });
-  assert.match(out, /could not evaluate hanvigo-dev\/gate-demo#2: the gate could not be reached \(getaddrinfo ENOTFOUND\)/);
+  assert.equal(out, "I could not evaluate hanvigo-dev/gate-demo#2: the gate could not be reached (getaddrinfo ENOTFOUND).");
+});
+
+// No HTTP answer came back, so the message must not quote a status code or claim nothing was stored.
+test("stored-verdict with the gate unreachable says it could not be reached", async () => {
+  env.feed = unreachable;
+  const out = await app.storedVerdict({ workspace: "hanvigo-dev", repository: "gate-demo", pullRequestId: 3 });
+  assert.equal(out, "I could not read the stored verdict for hanvigo-dev/gate-demo#3: the gate could not be reached (getaddrinfo ENOTFOUND).");
+});
+
+test("stored-verdict quotes the HTTP status when the gate did answer", async () => {
+  env.feed = () => [500, { error: "boom" }];
+  const out = await app.storedVerdict({ workspace: "hanvigo-dev", repository: "gate-demo", pullRequestId: 3 });
+  assert.equal(out, "I could not read the stored verdict for hanvigo-dev/gate-demo#3: the gate answered 500: boom.");
 });
 
 test("stored-verdict returns what the merge check stored, without asking for a live run", async () => {
@@ -373,6 +386,18 @@ test("a graph item with no status still supplies its summary, assignee and every
   ]);
 });
 
+// Without any status the §4.1 re-check has nothing to apply, so the stored verdict is the answer.
+test("no status from the graph or REST: statusSource is null and the stored verdict stays", async () => {
+  env.issue.body.fields.status = null;
+  env.graph = () => ({ errors: [{ message: "missing scope" }] });
+  const out = await app.workItemPullRequests({ issueKey: "KAN-3" }, { cloudId: "c1" });
+  assert.equal(out.workItem.status, null);
+  assert.equal(out.workItem.statusSource, null);
+  assert.ok(!env.calls.some((c) => c.includes("live=1")));
+  assert.equal(out.gateVerdicts[0].evaluatedAt, KAN3.pullRequests[0].evaluatedAt);
+  assert.equal(out.summary, "KAN-3 is in an unknown status; 1 of 1 evaluated pull request(s) held.");
+});
+
 test("the cloud id comes from installContext when the context has none", async () => {
   await app.workItemPullRequests({ issueKey: "KAN-3" }, { installContext: "ari:cloud:jira::site/0a1b2c3d-0000-4000-8000-000000000000" });
   assert.ok(env.calls.includes("graph mpg_workItem ari:cloud:jira:0a1b2c3d-0000-4000-8000-000000000000:issue/10003"));
@@ -513,6 +538,14 @@ test("a feed answer that is not a list is unknown, not 'nothing evaluated'", asy
   const out = await app.workItemPullRequests({ issueKey: "KAN-3" }, { cloudId: "c1" });
   assert.deepEqual(out.gateVerdicts, []);
   assert.equal(out.gateNote, "The gate answered, but not with a list of pull requests.");
+  assert.match(out.summary, /could not be read, so which pull requests it evaluated is unknown/);
+});
+
+test("an unreachable gate makes the list unknown, not empty", async () => {
+  env.feed = unreachable;
+  const out = await app.workItemPullRequests({ issueKey: "KAN-3" }, { cloudId: "c1" });
+  assert.deepEqual(out.gateVerdicts, []);
+  assert.equal(out.gateNote, "I could not read the gate's list for KAN-3: the gate could not be reached (getaddrinfo ENOTFOUND).");
   assert.match(out.summary, /could not be read, so which pull requests it evaluated is unknown/);
 });
 

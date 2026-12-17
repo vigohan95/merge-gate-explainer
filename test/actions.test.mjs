@@ -341,6 +341,8 @@ test("with no cloud id in the context, the app's tenant_info supplies it", async
 
 // The user's REST read already succeeded, so losing the cloud id only costs the graph half of the answer.
 const badTenant = {
+  "throws": new Error("socket hang up"),
+  "answers with an HTML page": { status: 200, body: "<html>login</html>" },
   "answers 500": { status: 500, body: { error: "boom" } },
 };
 for (const [label, tenant] of Object.entries(badTenant)) {

@@ -128,8 +128,13 @@ async function cloudIdFrom(context) {
   if (context?.cloudId) return context.cloudId;
   const m = /ari:cloud:jira::site\/([0-9a-f-]+)/i.exec(String(context?.installContext || ""));
   if (m) return m[1];
-  const res = await api.asApp().requestJira(route`/_edge/tenant_info`);
-  return res.ok ? (await res.json()).cloudId : null;
+  // Without a cloud id only the graph half of the answer is lost, so a failed lookup must not fail the action.
+  try {
+    const res = await api.asApp().requestJira(route`/_edge/tenant_info`);
+    return res.ok ? (await res.json()).cloudId || null : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

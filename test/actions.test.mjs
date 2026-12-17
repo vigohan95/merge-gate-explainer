@@ -274,6 +274,13 @@ test("KAN-3 with an empty graph: status falls back to the Jira REST read and the
   assert.ok(env.calls.includes("feed ?workspace=hanvigo-dev&repository=gate-demo&pr=3&live=1&jiraStatus=In+Progress"));
 });
 
+test("a graph work item without a status: the REST status is used and labelled as REST", async () => {
+  env.graph = () => ({ data: { objects: [{ id: "x", data: { __typename: "JiraWorkItem", key: "KAN-3", summary: "Generated fixture rows", status: null } }] } });
+  const out = await app.workItemPullRequests({ issueKey: "KAN-3" }, { cloudId: "c1" });
+  assert.equal(out.workItem.status, "In Progress");
+  assert.equal(out.workItem.statusSource, "jira-rest");
+});
+
 test("the cloud id comes from installContext when the context has none", async () => {
   await app.workItemPullRequests({ issueKey: "KAN-3" }, { installContext: "ari:cloud:jira::site/0a1b2c3d-0000-4000-8000-000000000000" });
   assert.ok(env.calls.includes("graph mpg_workItem ari:cloud:jira:0a1b2c3d-0000-4000-8000-000000000000:issue/10003"));

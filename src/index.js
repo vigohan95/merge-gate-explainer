@@ -224,7 +224,7 @@ export async function workItemPullRequests(payload, context) {
       status,
       assignee: g?.assignee?.name || issue.fields?.assignee?.displayName || null,
       url: g?.webUrl || null,
-      statusSource: g ? `teamwork-graph (${graph.via})` : "jira-rest",
+      statusSource: g?.status?.name ? `teamwork-graph (${graph.via})` : "jira-rest",
     },
     linkedPullRequestsInGraph: linked,
     graphNotes: graph.errors.length && !g ? graph.errors : undefined,
